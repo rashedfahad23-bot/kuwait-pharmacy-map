@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>خريطة صيدليات الكويت</title>
+<meta name="claude:search" content="Interactive map of pharmacies in Kuwait built from open map data. Click any pharmacy to draw a 1000 m circle and list the other pharmacies inside it, with distances and flags for locations exempt from the distance rule such as co-ops, malls and medical centres. Survey-map look with a legend panel, search, filters, a radius slider and a list of conflicts.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&family=Overpass:wght@800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a surveyor's working sheet — precise, calm, legible.
+   IDEA: a printed survey map with a legend margin; each pharmacy a pin, each 1000 m rule a drawn compass circle.
+   PICTURE: the map itself, full bleed, with the selected circle in route magenta.
+   COLOUR and TYPE: sea #bfe3ee, land #fbfbf2, contour brown, ink #13242e, magenta for conflicts; IBM Plex Sans Arabic + Overpass numerals.
+   LAYOUT: map right/left full height, legend panel on the side; stacked map-then-panel on phones. */
+:root{color-scheme:light dark;
+--sea:light-dark(#bfe3ee,#0d1c24);--land:light-dark(#fbfbf2,#16303b);--road:light-dark(#e2d6bf,#2c4a57);--road2:light-dark(#cdb892,#3d6272);
+--bg:light-dark(#fbfbf2,#0f2029);--panel:light-dark(#fffffb,#122630);--ink:light-dark(#13242e,#e6efe9);--mute:light-dark(#5b6b73,#9fb3b9);
+--line:light-dark(#dcd8c6,#24414d);--brown:#a8551b;--mag:#d6127e;--ok:light-dark(#13242e,#d8e6e2);
+--coop:#d98a00;--mall:#a8551b;--med:#2a6fd6;--inst:#6c58b8}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "IBM Plex Sans Arabic",system-ui,sans-serif;overflow:hidden}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 400px;height:100vh;height:100dvh}
+#map{background:var(--sea);height:100%}
+.panel{background:var(--panel);border-inline-end:1px solid var(--line);overflow-y:auto;padding:20px 20px 40px;grid-column:2;grid-row:1}
+#map{grid-column:1;grid-row:1}
+h1{font-size:26px;line-height:1.15;margin:0 0 6px;text-wrap:balance}
+.sub{color:var(--mute);margin:0 0 14px;font-size:14px}
+.num{font-family:Overpass,"IBM Plex Sans Arabic",sans-serif;font-weight:800;font-variant-numeric:tabular-nums}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-block:1px solid var(--line);margin:0 0 14px}
+.stats div{padding:10px 4px}.stats div+div{border-inline-start:1px solid var(--line);padding-inline-start:10px}
+.stats .num{font-size:26px;line-height:1.1;display:block}.stats small{color:var(--mute);font-size:13px}
+.stats .bad .num{color:var(--mag)}
+label.f{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+input[type=search],select{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--mag);outline-offset:2px}
+.row{display:flex;gap:10px;align-items:center}
+input[type=range]{flex:1;accent-color:var(--mag);min-height:44px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:12px 0;font-size:13px}
+.legend button{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:6px 10px;border-radius:99px;font-size:13px}
+.legend button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink);font-weight:500}
+.legend.filtering button[aria-pressed=false]:not(.all){opacity:.5}
+.legend b{font-size:12px;color:var(--mute)}
+details.chk{margin:0 0 16px;padding:12px 14px;border:2px solid var(--ink);border-radius:10px;color:var(--ink);font-size:15px}
+details.chk summary{font-size:17px;font-weight:700}
+details.chk .row input{flex:1}
+.verdict.warn{background:color-mix(in srgb,#d98a00 16%,transparent);color:light-dark(#7a4b00,#ffcf7a)}
+.verdict.big{font-size:17px;padding:12px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.btns a{display:inline-flex;align-items:center;min-height:40px;padding:6px 12px;border:1px solid var(--line);border-radius:8px;text-decoration:none;font-size:14px}
+.dot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+.card{border:1px solid var(--line);border-radius:10px;padding:14px;margin:14px 0;background:var(--bg)}
+.card h2{font-size:19px;margin:0 0 4px;line-height:1.3}
+.meta{color:var(--mute);font-size:13px;margin:0}
+.badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;color:#fff;margin-inline-end:4px;white-space:nowrap}
+.verdict{margin:10px 0;padding:8px 10px;border-radius:8px;font-weight:500}
+.verdict.bad{background:color-mix(in srgb,var(--mag) 12%,transparent);color:var(--mag)}
+.verdict.good{background:color-mix(in srgb,var(--ink) 7%,transparent)}
+ul.nb{list-style:none;margin:8px 0 0;padding:0}
+ul.nb li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:8px 0;border-top:1px solid var(--line);cursor:pointer}
+ul.nb li:hover{background:color-mix(in srgb,var(--mag) 5%,transparent)}
+ul.nb .d{white-space:nowrap;font-size:14px}
+.nm{font-weight:500;overflow-wrap:anywhere}
+button{font:inherit;font-size:14px;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tabs{display:flex;gap:6px;margin-top:16px}.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+details{margin-top:18px;font-size:13px;color:var(--mute)}details summary{cursor:pointer;color:var(--ink);font-weight:500;min-height:32px}
+details p{margin:6px 0}
+a{color:var(--mag)}
+.lbl{font:500 11px "IBM Plex Sans Arabic",sans-serif;color:var(--mute);white-space:nowrap;text-shadow:0 0 3px var(--land),0 0 3px var(--land);pointer-events:none;transform:translate(-50%,-50%)}
+.leaflet-container{font:inherit;background:var(--sea)}
+.leaflet-control-attribution{font-size:10px}
+.toast{position:fixed;bottom:16px;left:16px;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:2000}
+.toast.on{opacity:1}
+@media(max-width:760px){body{overflow:auto}.app{grid-template-columns:1fr;grid-template-rows:56vh auto;height:auto}
+ #map{grid-column:1;grid-row:1;height:56vh}.panel{grid-column:1;grid-row:2;border:0;overflow:visible;padding:16px}h1{font-size:22px}}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="app">
+<div id="map" role="application" aria-label="خريطة الصيدليات"></div>
+<aside class="panel">
+ <h1>صيدليات الكويت ونطاق الـ <span class="num">1000</span> متر</h1>
+ <p class="sub" id="sub">جاري تحميل البيانات…</p>
+ <div class="stats">
+  <div><span class="num" id="sTot">–</span><small>صيدلية على الخريطة</small></div>
+  <div><span class="num" id="sEx">–</span><small>مرشحة للاستثناء</small></div>
+  <div class="bad"><span class="num" id="sBad">–</span><small>غير مستثناة وبنطاقها صيدلية غير مستثناة</small></div>
+ </div>
+ <details class="chk" id="chk" open>
+  <summary>فحص موقع مقترح قبل الكتاب الرسمي</summary>
+  <p class="meta">حط موقع المكان اللي تبون تنقلون له الصيدلية، والأداة تطلع لكم مبدئياً إذا فيه صيدلية غير مستثناة داخل الدائرة ولا لا.</p>
+  <label class="f" for="paci">١. الرقم الآلي للعنوان (اختياري)</label>
+  <div class="row"><input type="search" id="paci" inputmode="numeric" placeholder="مثال: 12345678" autocomplete="off"><button id="paciGo">انسخ الرقم</button></div>
+  <p class="meta">ابحث عن الرقم في كويت فايندر (<a href="https://kuwaitfinder.paci.gov.kw/">الموقع</a> · <a href="https://apps.apple.com/us/app/kuwait-finder/id593476960">آيفون</a> · <a href="https://play.google.com/store/apps/details?id=kw.gov.paci.kuwaitfinderandroid">أندرويد</a>)، وانسخ الإحداثيات أو رابط المشاركة، والصقه تحت.</p>
+  <label class="f" for="loc">٢. الإحداثيات أو رابط الموقع</label>
+  <input type="search" id="loc" placeholder="29.3375, 48.0256 أو رابط خرائط جوجل" autocomplete="off" dir="ltr">
+  <div class="btns"><button class="pri" id="locGo">افحص</button><button id="locPick">أو حدده على الخريطة</button></div>
+  <label class="f" for="locT">٣. نوع المكان الجديد</label>
+  <select id="locT"><option value="">محل عادي (ينطبق عليه شرط المسافة)</option><option value="coop">داخل جمعية تعاونية</option><option value="mall">داخل مجمع تجاري</option><option value="clinic">داخل مبنى مرخص كعيادات / مركز طبي</option><option value="hospital">داخل مستشفى أهلي</option><option value="airport">داخل المطار</option><option value="university">داخل جامعة</option></select>
+  <label class="f" for="locMe">٤. الصيدلية اللي بتنتقل (عشان ما تنحسب على نفسها)</label>
+  <select id="locMe"><option value="">صيدلية جديدة / مو موجودة على الخريطة</option></select>
+  <div id="chkOut"></div>
+ </details>
+ <p class="meta" style="margin-top:4px">اضغط على أي فئة عشان تظهر بروحها، واضغط على أكثر من وحدة عشان تجمعهم</p>
+ <div class="legend" id="chips">
+  <button data-c="ok"><i class="dot" style="background:var(--ok)"></i>عادية بدون تعارض <b class="num"></b></button>
+  <button data-c="bad"><i class="dot" style="background:var(--mag)"></i>عادية وعندها تعارض <b class="num"></b></button>
+  <button data-c="coop"><i class="dot" style="background:var(--coop)"></i>جمعية <b class="num"></b></button>
+  <button data-c="mall"><i class="dot" style="background:var(--mall)"></i>مجمع تجاري <b class="num"></b></button>
+  <button data-c="med"><i class="dot" style="background:var(--med)"></i>مستشفى / مركز طبي <b class="num"></b></button>
+  <button data-c="inst"><i class="dot" style="background:var(--inst)"></i>مطار / جامعة <b class="num"></b></button>
+  <button data-c="all" class="all">الكل</button>
+ </div>
+ <p class="meta" id="satNote" hidden>صور القمر الصناعي ما تنعرض داخل Claude، لأن الصفحة هنا ما تقدر تحمّل صور من مواقع خارجية. افتح ملف الخريطة على جهازك عشان تشوفها، أو استخدم زر "القمر الصناعي" في بطاقة الصيدلية.</p>
+ <label class="f" for="q">ابحث باسم الصيدلية أو المنطقة</label>
+ <input type="search" id="q" placeholder="مثال: الهاجري، السالمية، Boots" autocomplete="off">
+ <div class="btns"><button id="addBtn">+ أضف صيدلية ناقصة</button><button id="addCopy" hidden>انسخ إضافاتي</button></div>
+ <p class="meta" id="addHint" hidden>إضافاتك تظهر عندك بس. انسخها وأرسلها لمسؤول الخريطة عشان تنضاف للكل.</p>
+ <div id="addForm"></div>
+ <label class="f" for="rad">نصف القطر: <b class="num" id="radV">1000</b> متر</label>
+ <div class="row"><input type="range" id="rad" min="100" max="2000" step="50" value="1000"></div>
+ <div id="sel"></div>
+ <div class="tabs"><button id="tBad" aria-pressed="true">أكثر الصيدليات تعارضاً</button><button id="copy">نسخ البيانات CSV</button></div>
+ <ul class="nb" id="list"></ul>
+ <details>
+  <summary>مصدر البيانات وحدودها</summary>
+  <p>المواقع مجمعة من بيانات مفتوحة قانونياً: <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> (ترخيص ODbL) و<a href="https://overturemaps.org">Overture Maps</a> (CDLA-Permissive / ODbL)، مع حذف المكرر، والحدود من Natural Earth. تحديث البيانات: ديسمبر 2026.</p>
+  <p>التغطية جزئية: هذي الصيدليات المسجلة في الخرائط المفتوحة، والعدد الفعلي في الكويت أكبر. التصنيف (جمعية، مجمع، مركز طبي…) مستنتج آلياً من قرب الصيدلية من هالمنشآت أو من اسمها، فهو "مرشح" ويحتاج تأكيد. تقدر تعدّله يدوياً من بطاقة الصيدلية، والتعديل ينحفظ في متصفحك بس.</p>
+  <p>القياس هنا بخط مستقيم من نقطة الصيدلية لنقطة الصيدلية الثانية، مثل ما ينص القرار الوزاري 235/2026. لكن المرجع الرسمي هو شهادة بيان المسافة من بلدية الكويت.</p>
+ </details>
+</aside>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const TYPES={'':'عادية',coop:'جمعية تعاونية',mall:'مجمع تجاري',hospital:'مستشفى',clinic:'عيادة / مركز طبي',airport:'مطار',university:'جامعة'};
+const probe=document.createElement('i');probe.style.display='none';document.body.appendChild(probe);
+const cc={};const css=v=>cc[v]||(probe.style.color=`var(${v})`,cc[v]=getComputedStyle(probe).color);
+const COL=t=>({coop:css('--coop'),mall:css('--mall'),hospital:css('--med'),clinic:css('--med'),airport:css('--inst'),university:css('--inst')})[t];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+let ov={};try{ov=JSON.parse(localStorage.getItem('kw-ph-ov')||'{}')}catch(e){}
+const saveOv=()=>{try{localStorage.setItem('kw-ph-ov',JSON.stringify(ov))}catch(e){}};
+const st={P:[],R:1000,sel:null,on:new Set(),q:''};
+const catOf=p=>{const t=typ(p);if(t==='coop')return 'coop';if(t==='mall')return 'mall';if(t==='hospital'||t==='clinic')return 'med';if(t)return 'inst';return p._c.length?'bad':'ok'};
+const typ=p=>(p.id in ov)?ov[p.id]:p.exempt;
+const nameOf=p=>p.name_ar||p.name_en||'صيدلية بدون اسم';
+const hav=(a,b)=>{const R=6371000,r=Math.PI/180,dp=(b.lat-a.lat)*r,dl=(b.lon-a.lon)*r;const x=Math.sin(dp/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dl/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
+const map=L.map('map',{preferCanvas:true,zoomControl:true,attributionControl:true}).setView([29.33,47.98],10);
+map.attributionControl.setPrefix(false).addAttribution('© OpenStreetMap contributors · Overture Maps · Natural Earth');
+const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('on');setTimeout(()=>t.classList.remove('on'),1800)};
+let marks=[],ring=null,lbls=L.layerGroup();
+function near(p){const o=[];for(const q of st.P){if(q===p)continue;const d=hav(p,q);if(d<=st.R)o.push({q,d})}return o.sort((a,b)=>a.d-b.d)}
+function conflicts(p){if(typ(p))return [];return near(p).filter(x=>!typ(x.q))}
+function recompute(){for(const p of st.P){p._n=near(p);p._c=typ(p)?[]:p._n.filter(x=>!typ(x.q))}
+ $('sTot').textContent=st.P.length;$('sEx').textContent=st.P.filter(p=>typ(p)).length;$('sBad').textContent=st.P.filter(p=>p._c.length).length;chips()}
+function colorOf(p){const t=typ(p);return t?COL(t):(p._c.length?css('--mag'):css('--ok'))}
+function visible(p){const q=st.q.trim().toLowerCase();
+ if(q&&!(`${p.name_ar} ${p.name_en} ${p.area}`.toLowerCase().includes(q)))return false;
+ return !st.on.size||st.on.has(catOf(p))}
+function chips(){const n={};for(const p of st.P){const c=catOf(p);n[c]=(n[c]||0)+1}
+ document.querySelectorAll('#chips button').forEach(b=>{const c=b.dataset.c;b.setAttribute('aria-pressed',c==='all'?String(!st.on.size):String(st.on.has(c)));const s=b.querySelector('b');if(s)s.textContent=n[c]||0});
+ $('chips').classList.toggle('filtering',st.on.size>0)}
+document.querySelectorAll('#chips button').forEach(b=>b.onclick=()=>{const c=b.dataset.c;
+ if(c==='all')st.on.clear();else if(st.on.has(c))st.on.delete(c);else st.on.add(c);
+ chips();draw();const hit=st.P.filter(visible);if(st.on.size&&hit.length)map.fitBounds(hit.map(p=>[p.lat,p.lon]),{maxZoom:14,padding:[30,30]})});
+function draw(){marks.forEach(m=>m.remove());marks=[];
+ const inSel=new Set(st.sel?st.sel._n.map(x=>x.q.id):[]);
+ for(const p of st.P){if(!visible(p)&&p!==st.sel&&!inSel.has(p.id))continue;
+  const s=p===st.sel,n=inSel.has(p.id);
+  const m=L.circleMarker([p.lat,p.lon],{radius:s?9:(n?7:5),color:s?css('--mag'):'#fff',weight:s?3:1.5,fillColor:colorOf(p),fillOpacity:st.sel&&!s&&!n?.35:1,opacity:st.sel&&!s&&!n?.4:1}).addTo(map);
+  m.bindTooltip(esc(nameOf(p)),{direction:'top'});m.on('click',()=>select(p,false));marks.push(m)}
+ renderList()}
+function select(p,fly){st.sel=p;if(ring)ring.remove();
+ ring=L.circle([p.lat,p.lon],{radius:st.R,color:css('--mag'),weight:2,dashArray:'6 6',fillColor:css('--mag'),fillOpacity:.06,interactive:false}).addTo(map);
+ if(fly)map.flyTo([p.lat,p.lon],Math.max(map.getZoom(),14),{duration:matchMedia('(prefers-reduced-motion:reduce)').matches?0:.6});
+ else map.fitBounds(ring.getBounds(),{maxZoom:16,padding:[20,20]});
+ renderSel();draw()}
+function badge(t){return t?`<span class="badge" style="background:${COL(t)}">${esc(TYPES[t])}</span>`:''}
+function renderSel(){const p=st.sel,el=$('sel');if(!p){el.innerHTML='';return}
+ const t=typ(p),n=p._n,c=p._c;
+ const ver=t?`<div class="verdict good">مستثناة (مرشحة) من شرط المسافة لأنها: ${esc(TYPES[t])}${p.exempt&&!(p.id in ov)&&p.exempt_why?` — السبب: ${esc(p.exempt_why)}`:''}</div>`
+  :(c.length?`<div class="verdict bad">فيه ${c.length} صيدلية غير مستثناة داخل ${st.R} متر. أقربها على بعد ${Math.round(c[0].d)} م</div>`:`<div class="verdict good">ما فيه صيدلية غير مستثناة داخل ${st.R} متر</div>`);
+ el.innerHTML=`<div class="card"><h2>${esc(nameOf(p))}</h2>
+ <p class="meta">${esc(p.area||'')} ${p.name_ar&&p.name_en?'· '+esc(p.name_en):''}</p>
+ <p class="meta">${badge(t)} المصدر: ${esc((p.src||[]).join(' + '))}${p.phone?' · <span dir="ltr">'+esc(p.phone)+'</span>':''}</p>
+ ${ver}
+ <label class="f" for="ovSel">تصنيف الموقع (عدّله إذا تعرف الصح)</label>
+ <select id="ovSel">${Object.entries(TYPES).map(([k,v])=>`<option value="${k}"${k===t?' selected':''}>${v}</option>`).join('')}</select>
+ <p class="meta" style="margin-top:10px">داخل ${st.R} متر: <b>${n.length}</b> صيدلية</p>
+ <ul class="nb">${n.map(x=>`<li data-id="${x.q.id}"><span class="nm">${badge(typ(x.q))||'<i class="dot" style="background:var(--ok);vertical-align:middle"></i> '}${esc(nameOf(x.q))}</span><span class="d num">${Math.round(x.d)} م</span></li>`).join('')||'<li>لا يوجد</li>'}</ul>
+ ${p.user?'<div class="btns"><button id="delU">احذف هالصيدلية اللي أضفتها</button></div>':''}
+ <div class="btns"><a href="https://www.google.com/maps/@?api=1&map_action=map&center=${+p.lat},${+p.lon}&zoom=19&basemap=satellite">القمر الصناعي (جوجل)</a><a href="https://www.google.com/maps/search/?api=1&query=${+p.lat},${+p.lon}">خرائط جوجل</a></div>
+ <p class="meta" style="margin-top:8px"><span dir="ltr">${+p.lat}, ${+p.lon}</span></p></div>`;
+ $('ovSel').onchange=e=>{const v=e.target.value;if(v===p.exempt)delete ov[p.id];else ov[p.id]=v;saveOv();recompute();renderSel();draw();toast('انحفظ التصنيف في متصفحك')};
+ el.querySelectorAll('li[data-id]').forEach(li=>li.onclick=()=>select(st.P.find(q=>q.id==li.dataset.id),true));
+ if(p.user)$('delU').onclick=()=>{added=added.filter(a=>a.id!==p.id);saveAdd();st.P=st.P.filter(q=>q!==p);st.sel=null;if(ring)ring.remove();recompute();renderSel();draw();toast('انحذفت')}}
+function renderList(){const top=st.P.filter(p=>p._c.length&&visible(p)).sort((a,b)=>b._c.length-a._c.length).slice(0,40);
+ $('list').innerHTML=top.map(p=>`<li data-id="${p.id}"><span class="nm">${esc(nameOf(p))} <span class="meta">· ${esc(p.area||'')}</span></span><span class="d"><b class="num">${p._c.length}</b> تعارض</span></li>`).join('')||'<li>لا يوجد تعارض حسب الفلتر الحالي</li>';
+ $('list').querySelectorAll('li[data-id]').forEach(li=>li.onclick=()=>select(st.P.find(q=>q.id==li.dataset.id),true))}
+$('q').oninput=e=>{st.q=e.target.value;draw();const hit=st.P.filter(visible);if(st.q.length>1&&hit.length&&hit.length<40)map.fitBounds(hit.map(p=>[p.lat,p.lon]),{maxZoom:15,padding:[30,30]})};
+let added=[];try{added=JSON.parse(localStorage.getItem('kw-ph-add')||'[]')}catch(e){}
+const saveAdd=()=>{try{localStorage.setItem('kw-ph-add',JSON.stringify(added))}catch(e){};showAdd()};
+const showAdd=()=>{$('addCopy').hidden=$('addHint').hidden=!added.length};
+$('addCopy').onclick=async()=>{const t=added.map(a=>[a.name_ar,a.lat,a.lon,TYPES[typ(a)]].join(' | ')).join('\n');
+ try{await navigator.clipboard.writeText('صيدليات ناقصة (الاسم | lat | lon | النوع):\n'+t);toast('انسخت، أرسلها لمسؤول الخريطة')}catch(e){toast('المتصفح منع النسخ')}};
+showAdd();
+let adding=false,tmp=null;
+function addMode(on){adding=on;$('addBtn').textContent=on?'إلغاء الإضافة':'+ أضف صيدلية ناقصة';map.getContainer().style.cursor=on?'crosshair':'';
+ if(!on){if(tmp)tmp.remove();tmp=null;$('addForm').innerHTML=''}
+ else $('addForm').innerHTML='<p class="verdict good">اضغط على مكان الصيدلية في الخريطة (قرّب عليها أول عشان يكون الموقع دقيق)</p>'}
+$('addBtn').onclick=()=>addMode(!adding);
+map.on('click',e=>{if(!adding)return;const {lat,lng}=e.latlng;if(tmp)tmp.remove();
+ tmp=L.circleMarker([lat,lng],{radius:8,color:css('--mag'),weight:3,fillColor:'#fff',fillOpacity:1}).addTo(map);
+ $('addForm').innerHTML=`<div class="card"><label class="f" for="aN">اسم الصيدلية</label><input type="search" id="aN" autocomplete="off">
+ <label class="f" for="aT">نوع الموقع</label><select id="aT">${Object.entries(TYPES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
+ <div class="btns"><button class="pri" id="aS">حفظ</button></div></div>`;$('aN').focus();
+ $('aS').onclick=()=>{const n=$('aN').value.trim();if(!n){$('aN').focus();return}
+  const p={id:'u'+Date.now(),name_ar:n,name_en:'',lat:+lat.toFixed(6),lon:+lng.toFixed(6),area:'',exempt:$('aT').value,exempt_why:'أضفتها يدوياً',src:['أضفتها أنت'],user:1};
+  added.push(p);saveAdd();st.P.push(p);addMode(false);recompute();select(p,false);toast('انضافت الصيدلية وانحفظت في متصفحك')}});
+let picking=false,cand=null,candL=[];
+function parseLoc(s){s=decodeURIComponent(s||'');const m=[...s.matchAll(/(-?\d{1,2}\.\d{3,})\s*[,،\s]\s*\+?(-?\d{1,3}\.\d{3,})/g)];
+ for(const x of m){let a=+x[1],b=+x[2];if(a>40&&b<40)[a,b]=[b,a];if(a>28.4&&a<30.2&&b>46.4&&b<48.7)return {lat:a,lon:b}}
+ const d=s.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);return d?{lat:+d[1],lon:+d[2]}:null}
+function fillMe(){const o=st.P.slice().sort((a,b)=>nameOf(a).localeCompare(nameOf(b),'ar'));
+ $('locMe').innerHTML='<option value="">صيدلية جديدة / مو موجودة على الخريطة</option>'+o.map(p=>`<option value="${esc(p.id)}">${esc(nameOf(p))}${p.area?' — '+esc(p.area):''}</option>`).join('')}
+function check(c){cand=c;candL.forEach(l=>l.remove());candL=[];if(!c)return;
+ const t=$('locT').value,me=$('locMe').value,R=1000;
+ const inside=st.P.filter(p=>String(p.id)!==me).map(p=>({p,d:hav(c,p)})).filter(x=>x.d<=R).sort((a,b)=>a.d-b.d);
+ const bad=inside.filter(x=>!typ(x.p));const nearBad=st.P.filter(p=>String(p.id)!==me&&!typ(p)).map(p=>hav(c,p)).sort((a,b)=>a-b)[0];
+ candL.push(L.circle([c.lat,c.lon],{radius:R,color:css('--mag'),weight:3,fillColor:css('--mag'),fillOpacity:.08,interactive:false}).addTo(map));
+ candL.push(L.circleMarker([c.lat,c.lon],{radius:10,color:css('--mag'),weight:4,fillColor:'#fff',fillOpacity:1}).bindTooltip('الموقع المقترح').addTo(map));
+ map.fitBounds(candL[0].getBounds(),{padding:[20,20]});
+ let v;
+ if(t)v=`<div class="verdict good big">✓ الموقع مستثنى من شرط المسافة لأنه ${esc(TYPES[t])}، بشرط إن المبنى مرخص فعلاً بهالصفة.</div>`;
+ else if(!bad.length)v=`<div class="verdict good big">✓ مبدئياً مناسب: ما فيه صيدلية غير مستثناة داخل 1000 متر. أقرب وحدة غير مستثناة على بعد ${Math.round(nearBad)} م.</div>`;
+ else v=`<div class="verdict bad big">✗ مبدئياً غير مناسب: فيه ${bad.length} صيدلية غير مستثناة داخل 1000 متر. أقربها «${esc(nameOf(bad[0].p))}» على بعد ${Math.round(bad[0].d)} م.</div>`;
+ if(!t&&nearBad>=900&&nearBad<=1100)v+=`<div class="verdict warn">⚠ أقرب صيدلية قريبة من حد الـ 1000 متر (${Math.round(nearBad)} م). قياس البلدية ممكن يطلع مختلف، فلا تعتمد على هالنتيجة.</div>`;
+ v+=`<p class="meta">الإحداثيات: <span dir="ltr">${c.lat.toFixed(6)}, ${c.lon.toFixed(6)}</span>${$('paci').value?' · الرقم الآلي: '+esc($('paci').value):''}</p>
+ <p class="meta">داخل الدائرة: <b>${inside.length}</b> صيدلية، منها <b>${inside.length-bad.length}</b> مستثناة.</p>
+ <ul class="nb">${inside.map(x=>`<li data-id="${esc(x.p.id)}"><span class="nm">${badge(typ(x.p))||'<i class="dot" style="background:var(--mag);vertical-align:middle"></i> '}${esc(nameOf(x.p))}</span><span class="d num">${Math.round(x.d)} م</span></li>`).join('')}</ul>
+ <p class="meta" style="margin-top:8px">هذي نتيجة مبدئية. الخريطة ما فيها كل صيدليات الكويت، فلازم تأكيد من شهادة بيان المسافة من البلدية. وإذا تعرف صيدلية قريبة مو موجودة، أضفها بزر "أضف صيدلية ناقصة" وافحص مرة ثانية.</p>`;
+ $('chkOut').innerHTML=v;$('chkOut').querySelectorAll('li[data-id]').forEach(li=>li.onclick=()=>select(st.P.find(q=>String(q.id)===li.dataset.id),true))}
+$('locGo').onclick=()=>{const c=parseLoc($('loc').value);if(!c){toast('ما قدرت أقرا الإحداثيات. الصقها بالشكل 29.33, 48.02');$('loc').focus();return}check(c)};
+$('loc').onkeydown=e=>{if(e.key==='Enter')$('locGo').click()};
+$('locT').onchange=$('locMe').onchange=()=>{if(cand)check(cand)};
+$('locPick').onclick=()=>{picking=!picking;if(adding)addMode(false);$('locPick').textContent=picking?'اضغط على الخريطة…':'أو حدده على الخريطة';map.getContainer().style.cursor=picking?'crosshair':''};
+map.on('click',e=>{if(!picking)return;picking=false;$('locPick').textContent='أو حدده على الخريطة';map.getContainer().style.cursor='';
+ const c={lat:e.latlng.lat,lon:e.latlng.lng};$('loc').value=`${c.lat.toFixed(6)}, ${c.lon.toFixed(6)}`;check(c)});
+$('paciGo').onclick=async()=>{const n=$('paci').value.trim();if(n){try{await navigator.clipboard.writeText(n);toast('انسخ الرقم الآلي')}catch(e){}}};
+$('rad').oninput=e=>{st.R=+e.target.value;$('radV').textContent=st.R;recompute();if(st.sel)select(st.sel,true);else draw()};
+$('copy').onclick=async()=>{const h=['id','name_ar','name_en','area','lat','lon','type','auto_reason','pharmacies_within_R','conflicts_within_R','nearest_m','sources'];
+ const q=v=>`"${String(v??'').replace(/"/g,'""')}"`;
+ const rows=st.P.map(p=>[p.id,p.name_ar,p.name_en,p.area,p.lat,p.lon,TYPES[typ(p)],p.exempt_why,p._n.length,p._c.length,p._n[0]?Math.round(p._n[0].d):'',(p.src||[]).join('+')].map(q).join(','));
+ try{await navigator.clipboard.writeText([h.join(','),...rows].join('\n'));toast('انسخت البيانات، الصقها في Excel')}catch(e){toast('المتصفح منع النسخ')}};
+const getD=window.__DATA?Promise.resolve([window.__DATA.B,window.__DATA.P]):Promise.all([fetch('basemap.json').then(r=>r.json()),fetch('pharmacies.json').then(r=>r.json())]);
+getD.then(([B,P])=>{
+ const cv=L.canvas({padding:.3}),simple=L.layerGroup();
+ for(const l of B.land)L.polygon(l.r.map(([x,y])=>[y,x]),{renderer:cv,stroke:l.k==='KWT',color:css('--road2'),weight:1,fillColor:css('--land'),fillOpacity:l.k==='KWT'?1:.55,interactive:false}).addTo(simple);
+ for(const r of B.roads)L.polyline(r.g.map(([x,y])=>[y,x]),{renderer:cv,color:r.h==='m'?css('--road2'):css('--road'),weight:r.h==='m'?2.5:(r.h==='t'?1.8:1.1),interactive:false}).addTo(simple);
+ simple.addTo(map);
+ const E='https://server.arcgisonline.com/ArcGIS/rest/services/',att='Tiles © Esri — Maxar, Earthstar Geographics';
+ const sat=L.tileLayer(E+'World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:att});
+ const lab=L.tileLayer(E+'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19});
+ const street=L.tileLayer(E+'World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'});
+ const im=new Image();im.onload=()=>{L.control.layers({'خريطة مبسطة':simple,'قمر صناعي':L.layerGroup([sat,lab]),'شوارع':street},null,{position:'topleft',collapsed:false}).addTo(map)};
+ im.onerror=()=>{$('satNote').hidden=false};im.src=E+'World_Imagery/MapServer/tile/10/422/658';
+ for(const a of B.places)L.marker([a[2],a[3]],{interactive:false,keyboard:false,icon:L.divIcon({className:'',html:`<div class="lbl">${esc(a[0])}</div>`,iconSize:[0,0]})}).addTo(lbls);
+ const zl=()=>{map.getZoom()>=12?lbls.addTo(map):lbls.remove()};map.on('zoomend',zl);zl();
+ st.P=P.concat(added);recompute();draw();fillMe();
+ $('sub').textContent='اضغط على أي صيدلية يطلع لك محيطها وكل الصيدليات اللي داخله مع المسافة.';
+}).catch(()=>{$('sub').textContent='تعذّر تحميل البيانات. حدّث الصفحة.'});
+}
+</script>
+</body>
+</html>
