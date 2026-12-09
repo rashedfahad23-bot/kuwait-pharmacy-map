@@ -17,9 +17,11 @@ def norm(s):
     return ' '.join(s.split())
 # --- pharmacies
 ph=[]
+OKNAME=r'pharm|parmac|farmac|صيدل|drug|دوائ|med|طب|care|كير|صحة|health|chem|كيم|boots|بووت|mutawa|مطوع|yiaco|ياكو|hajer|هاجري|royal|رويال'
 for e in json.load(open(f'{S}/osm/pharm.json'))['elements']:
     c=center(e); t=e.get('tags',{})
     if not c: continue
+    if t.get('amenity')!='pharmacy' and not re.search(r'pharm|صيدل',t.get('name','')+t.get('name:en',''),re.I): continue
     ph.append(dict(src=['OSM'],name_ar=t.get('name:ar') or (t.get('name') if re.search('[؀-ۿ]',t.get('name','')) else ''),
         name_en=t.get('name:en') or (t.get('name') if not re.search('[؀-ۿ]',t.get('name','')) else ''),
         lat=c[0],lon=c[1],phone=t.get('phone') or t.get('contact:phone') or '',hours=t.get('opening_hours',''),
@@ -30,6 +32,7 @@ rows=con.sql(f"""select name,lat,lon,phone,addr,locality,confidence,operating_st
  and (confidence>=0.4 or (confidence>=0.25 and (name ilike '%pharmac%' or name like '%صيدل%'))) and coalesce(operating_status,'open')!='permanently_closed'""").fetchall()
 for n,la,lo,phn,ad,loc,cf,st,br in rows:
     if re.search(r'مصبغ|laundry|salon|صالون|restaurant|مطعم|cafe|مختبر|laborator|dental|أسنان|عيادة|clinic|مركز|center|centre|hospital|مستشفى',n or '',re.I) and not re.search(r'pharmac|صيدل',n or '',re.I): continue
+    if not re.search(OKNAME,n or '',re.I): continue  # Overture mislabels shops/restaurants as pharmacies
     ar=bool(re.search('[؀-ۿ]',n or ''))
     ph.append(dict(src=['Overture'],name_ar=n if ar else '',name_en='' if ar else (n or ''),lat=la,lon=lo,phone=phn or '',hours='',addr=ad or '',locality=loc or '',conf=round(cf,2)))
 # chains (optional)
