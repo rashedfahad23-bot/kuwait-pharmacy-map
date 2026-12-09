@@ -55,6 +55,7 @@ details.chk .row input{flex:1}
 .card h2{font-size:19px;margin:0 0 4px;line-height:1.3}
 .meta{color:var(--mute);font-size:13px;margin:0}
 .badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;color:#fff;margin-inline-end:4px;white-space:nowrap}
+button:disabled{opacity:.5;cursor:not-allowed}
 .verdict{margin:10px 0;padding:8px 10px;border-radius:8px;font-weight:500}
 .verdict.bad{background:color-mix(in srgb,var(--mag) 12%,transparent);color:var(--mag)}
 .verdict.good{background:color-mix(in srgb,var(--ink) 7%,transparent)}
@@ -192,6 +193,7 @@ function renderSel(){const p=st.sel,el=$('sel');if(!p){el.innerHTML='';return}
  el.innerHTML=`<div class="card"><h2>${esc(nameOf(p))}</h2>
  <p class="meta">${esc(p.area||'')} ${p.name_ar&&p.name_en?'· '+esc(p.name_en):''}</p>
  <p class="meta">${badge(t)} المصدر: ${esc((p.src||[]).join(' + '))}${p.phone?' · <span dir="ltr">'+esc(p.phone)+'</span>':''}</p>
+ ${p.addr||p.hours?`<p class="meta">${p.addr?'العنوان: '+esc(p.addr):''}${p.addr&&p.hours?' · ':''}${p.hours?'الدوام: '+esc(p.hours):''}</p>`:''}
  ${ver}
  <label class="f" for="ovSel">تصنيف الموقع (عدّله إذا تعرف الصح)</label>
  <select id="ovSel">${Object.entries(TYPES).map(([k,v])=>`<option value="${k}"${k===t?' selected':''}>${v}</option>`).join('')}</select>
@@ -210,26 +212,49 @@ $('q').oninput=e=>{st.q=e.target.value;draw();const hit=st.P.filter(visible);if(
 let added=[];try{added=JSON.parse(localStorage.getItem('kw-ph-add')||'[]')}catch(e){}
 const saveAdd=()=>{try{localStorage.setItem('kw-ph-add',JSON.stringify(added))}catch(e){};showAdd()};
 const showAdd=()=>{$('addCopy').hidden=$('addHint').hidden=!added.length};
-$('addCopy').onclick=async()=>{const t=added.map(a=>[a.name_ar,a.lat,a.lon,TYPES[typ(a)]].join(' | ')).join('\n');
- try{await navigator.clipboard.writeText('صيدليات ناقصة (الاسم | lat | lon | النوع):\n'+t);toast('انسخت، أرسلها لمسؤول الخريطة')}catch(e){toast('المتصفح منع النسخ')}};
+$('addCopy').onclick=async()=>{const t=added.map(a=>[a.name_ar,a.lat,a.lon,TYPES[typ(a)],a.area||'',a.phone||'',a.addr||'',a.hours||''].join(' | ')).join('\n');
+ try{await navigator.clipboard.writeText('صيدليات ناقصة (الاسم | lat | lon | النوع | المنطقة | التلفون | العنوان | الدوام):\n'+t);toast('انسخت، أرسلها لمسؤول الخريطة')}catch(e){toast('المتصفح منع النسخ')}};
 showAdd();
-let adding=false,tmp=null;
-function addMode(on){adding=on;$('addBtn').textContent=on?'إلغاء الإضافة':'+ أضف صيدلية ناقصة';map.getContainer().style.cursor=on?'crosshair':'';
- if(!on){if(tmp)tmp.remove();tmp=null;$('addForm').innerHTML=''}
- else $('addForm').innerHTML='<p class="verdict good">اضغط على مكان الصيدلية في الخريطة (قرّب عليها أول عشان يكون الموقع دقيق)</p>'}
-$('addBtn').onclick=()=>addMode(!adding);
-map.on('click',e=>{if(!adding)return;const {lat,lng}=e.latlng;if(tmp)tmp.remove();
- tmp=L.circleMarker([lat,lng],{radius:8,color:css('--mag'),weight:3,fillColor:'#fff',fillOpacity:1}).addTo(map);
- $('addForm').innerHTML=`<div class="card"><label class="f" for="aN">اسم الصيدلية</label><input type="search" id="aN" autocomplete="off">
+let adding=false,tmp=null,addPt=null,PL=[];
+const nearArea=c=>{let b=null,bd=1e9;for(const a of PL){const d=hav(c,{lat:a[2],lon:a[3]});if(d<bd){bd=d;b=a[0]}}return b||''};
+function gName(u){const m=decodeURIComponent(u||'').match(/\/place\/([^/@?]+)/);return m?m[1].replace(/\+/g,' ').trim():''}
+function setPt(c,from){addPt=c;if(tmp)tmp.remove();
+ tmp=L.circleMarker([c.lat,c.lon],{radius:8,color:css('--mag'),weight:3,fillColor:'#fff',fillOpacity:1}).addTo(map);
+ map.setView([c.lat,c.lon],Math.max(map.getZoom(),16));
+ $('aMsg').className='verdict good';$('aMsg').innerHTML=`تحدد الموقع ${from}: <span dir="ltr">${c.lat.toFixed(6)}, ${c.lon.toFixed(6)}</span>`;
+ if(!$('aA').value)$('aA').value=nearArea(c);$('aS').disabled=false}
+function addMode(on){adding=on;addPt=null;$('addBtn').textContent=on?'إلغاء الإضافة':'+ أضف صيدلية ناقصة';map.getContainer().style.cursor=on?'crosshair':'';
+ if(tmp)tmp.remove();tmp=null;
+ if(!on){$('addForm').innerHTML='';return}
+ $('addForm').innerHTML=`<div class="card">
+ <label class="f" for="aL">١. رابط الصيدلية من خرائط جوجل أو إحداثياتها</label>
+ <input type="search" id="aL" dir="ltr" autocomplete="off" placeholder="https://www.google.com/maps/place/...">
+ <p class="meta">افتح الصيدلية في خرائط جوجل وانسخ الرابط من شريط العنوان في المتصفح. أو بالجوال: اضغط مطوّل على مكان الصيدلية وانسخ الإحداثيات. أو اضغط على مكانها في الخريطة هني.</p>
+ <p class="verdict" id="aMsg">ما تحدد الموقع بعد</p>
+ <label class="f" for="aN">٢. اسم الصيدلية *</label><input type="search" id="aN" autocomplete="off">
+ <label class="f" for="aA">المنطقة</label><input type="search" id="aA" autocomplete="off">
+ <label class="f" for="aP">التلفون</label><input type="search" id="aP" dir="ltr" inputmode="tel" autocomplete="off">
+ <label class="f" for="aD">العنوان (القطعة، الشارع، المبنى)</label><input type="search" id="aD" autocomplete="off">
+ <label class="f" for="aH">الدوام</label><input type="search" id="aH" autocomplete="off" placeholder="مثال: 24 ساعة">
  <label class="f" for="aT">نوع الموقع</label><select id="aT">${Object.entries(TYPES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
- <div class="btns"><button class="pri" id="aS">حفظ</button></div></div>`;$('aN').focus();
- $('aS').onclick=()=>{const n=$('aN').value.trim();if(!n){$('aN').focus();return}
-  const p={id:'u'+Date.now(),name_ar:n,name_en:'',lat:+lat.toFixed(6),lon:+lng.toFixed(6),area:'',exempt:$('aT').value,exempt_why:'أضفتها يدوياً',src:['أضفتها أنت'],user:1};
-  added.push(p);saveAdd();st.P.push(p);addMode(false);recompute();select(p,false);toast('انضافت الصيدلية وانحفظت في متصفحك')}});
+ <div class="btns"><button class="pri" id="aS" disabled>حفظ</button></div></div>`;
+ $('aL').oninput=e=>{const v=e.target.value.trim();if(!v)return;const c=parseLoc(v);
+  if(c){setPt(c,'من الرابط');const n=gName(v);if(n&&!$('aN').value)$('aN').value=n;return}
+  $('aMsg').className='verdict bad';
+  $('aMsg').textContent=/goo\.gl|maps\.app/.test(v)?'هذا رابط مختصر وما فيه الموقع. افتحه في المتصفح وانسخ الرابط الطويل من شريط العنوان، أو انسخ الإحداثيات.':'ما قدرت أطلع الموقع من هالنص. تأكد إن الموقع داخل الكويت.'};
+ $('aS').onclick=()=>{const n=$('aN').value.trim();if(!n){$('aN').focus();return}if(!addPt)return;
+  const v=id=>$(id).value.trim();
+  const p={id:'u'+Date.now(),name_ar:n,name_en:'',lat:+addPt.lat.toFixed(6),lon:+addPt.lon.toFixed(6),area:v('aA'),phone:v('aP'),addr:v('aD'),hours:v('aH'),exempt:$('aT').value,exempt_why:'أضفتها يدوياً',src:['أضفتها أنت'],user:1};
+  added.push(p);saveAdd();st.P.push(p);addMode(false);recompute();select(p,false);toast('انضافت الصيدلية وانحفظت في متصفحك')};
+ $('aL').focus()}
+$('addBtn').onclick=()=>addMode(!adding);
+map.on('click',e=>{if(!adding)return;setPt({lat:e.latlng.lat,lon:e.latlng.lng},'من الخريطة')});
 let picking=false,cand=null,candL=[];
-function parseLoc(s){s=decodeURIComponent(s||'');const m=[...s.matchAll(/(-?\d{1,2}\.\d{3,})\s*[,،\s]\s*\+?(-?\d{1,3}\.\d{3,})/g)];
+function parseLoc(s){s=decodeURIComponent(s||'');
+ const d=s.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);if(d&&+d[1]>28.4&&+d[1]<30.2)return {lat:+d[1],lon:+d[2]};
+ const m=[...s.matchAll(/(-?\d{1,2}\.\d{3,})\s*[,،\s]\s*\+?(-?\d{1,3}\.\d{3,})/g)];
  for(const x of m){let a=+x[1],b=+x[2];if(a>40&&b<40)[a,b]=[b,a];if(a>28.4&&a<30.2&&b>46.4&&b<48.7)return {lat:a,lon:b}}
- const d=s.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);return d?{lat:+d[1],lon:+d[2]}:null}
+ return null}
 function fillMe(){const o=st.P.slice().sort((a,b)=>nameOf(a).localeCompare(nameOf(b),'ar'));
  $('locMe').innerHTML='<option value="">صيدلية جديدة / مو موجودة على الخريطة</option>'+o.map(p=>`<option value="${esc(p.id)}">${esc(nameOf(p))}${p.area?' — '+esc(p.area):''}</option>`).join('')}
 function check(c){cand=c;candL.forEach(l=>l.remove());candL=[];if(!c)return;
@@ -262,7 +287,7 @@ $('copy').onclick=async()=>{const h=['id','name_ar','name_en','area','lat','lon'
  const rows=st.P.map(p=>[p.id,p.name_ar,p.name_en,p.area,p.lat,p.lon,TYPES[typ(p)],p.exempt_why,p._n.length,p._c.length,p._n[0]?Math.round(p._n[0].d):'',(p.src||[]).join('+')].map(q).join(','));
  try{await navigator.clipboard.writeText([h.join(','),...rows].join('\n'));toast('انسخت البيانات، الصقها في Excel')}catch(e){toast('المتصفح منع النسخ')}};
 const getD=window.__DATA?Promise.resolve([window.__DATA.B,window.__DATA.P]):Promise.all([fetch('basemap.json').then(r=>r.json()),fetch('pharmacies.json').then(r=>r.json())]);
-getD.then(([B,P])=>{
+getD.then(([B,P])=>{PL=B.places||[];
  const cv=L.canvas({padding:.3}),simple=L.layerGroup();
  for(const l of B.land)L.polygon(l.r.map(([x,y])=>[y,x]),{renderer:cv,stroke:l.k==='KWT',color:css('--road2'),weight:1,fillColor:css('--land'),fillOpacity:l.k==='KWT'?1:.55,interactive:false}).addTo(simple);
  for(const r of B.roads)L.polyline(r.g.map(([x,y])=>[y,x]),{renderer:cv,color:r.h==='m'?css('--road2'):css('--road'),weight:r.h==='m'?2.5:(r.h==='t'?1.8:1.1),interactive:false}).addTo(simple);
