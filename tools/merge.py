@@ -45,6 +45,19 @@ for cp in [f'{S}/chains/chains.csv',f'{S}/dir/daleeeel.csv']:
         nm=(r['chain']+' - '+r['branch_name']).strip(' -')
         ar=bool(re.search('[؀-ۿ]',nm))
         ph.append(dict(src=['Chain site' if 'chains.csv' in cp else 'Daleeeel directory'],name_ar=nm if ar else '',name_en='' if ar else nm,lat=la,lon=lo,phone=r.get('phone',''),hours='',addr=r.get('address') or r.get('area',''),chain=r['chain']))
+# extra sources: only add places at least 80 m from anything already loaded (avoids duplicates)
+for cp,label in [(f'{S}/dir/daleeeel_all.csv','Daleeeel directory'),(f'{S}/dir/extra.csv','Pharmacy website')]:
+  if not os.path.exists(cp): continue
+  for r in csv.DictReader(open(cp,encoding='utf-8')):
+    try: la,lo=float(r['lat']),float(r['lon'])
+    except: continue
+    nm=re.sub(r'\s*[-،,]\s*(الكويت|Kuwait)\s*$','',r['branch_name']).strip()
+    if nm in ('صيدليات المطوع','صيدلية راما - الفحيحيل'): continue  # head office / same shop as existing Rama Pharmacy
+    if not(28.5<la<30.15 and 46.5<lo<48.6): continue
+    if re.search(r'عيادة|كلينك|clinic|مستشفى|hospital|أسنان|dental|صفوان|اوفرز|ديل',nm,re.I) and not re.search(r'صيدل|pharm',nm,re.I): continue
+    if any(hav(la,lo,q['lat'],q['lon'])<80 for q in ph): continue
+    ar=bool(re.search('[؀-ۿ]',nm))
+    ph.append(dict(src=[label],name_ar=nm if ar else '',name_en='' if ar else nm,lat=la,lon=lo,phone=r.get('phone',''),hours='',addr=r.get('address',''),chain=''))
 print('raw',len(ph),file=sys.stderr)
 # --- dedupe
 merged=[]
