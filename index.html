@@ -116,8 +116,8 @@ a{color:var(--mag)}
   <button data-c="all" class="all">الكل</button>
  </div>
  <p class="meta" id="satNote" hidden>صور القمر الصناعي ما تنعرض داخل Claude، لأن الصفحة هنا ما تقدر تحمّل صور من مواقع خارجية. افتح ملف الخريطة على جهازك عشان تشوفها، أو استخدم زر "القمر الصناعي" في بطاقة الصيدلية.</p>
- <label class="f" for="q">ابحث باسم الصيدلية أو المنطقة</label>
- <input type="search" id="q" placeholder="مثال: الهاجري، السالمية، Boots" autocomplete="off">
+ <label class="f" for="q">ابحث بالاسم أو المنطقة أو العنوان أو التلفون</label>
+ <input type="search" id="q" placeholder="مثال: الهاجري، السالمية، شارع سالم، 2221" autocomplete="off">
  <div class="btns"><button id="addBtn">+ أضف صيدلية ناقصة</button><button id="addCopy" hidden>انسخ إضافاتي</button></div>
  <p class="meta" id="addHint" hidden>إضافاتك تظهر عندك بس. انسخها وأرسلها لمسؤول الخريطة عشان تنضاف للكل.</p>
  <div id="addForm"></div>
@@ -160,8 +160,11 @@ function conflicts(p){if(typ(p))return [];return near(p).filter(x=>!typ(x.q))}
 function recompute(){for(const p of st.P){p._n=near(p);p._c=typ(p)?[]:p._n.filter(x=>!typ(x.q))}
  $('sTot').textContent=st.P.length;$('sEx').textContent=st.P.filter(p=>typ(p)).length;$('sBad').textContent=st.P.filter(p=>p._c.length).length;chips()}
 function colorOf(p){const t=typ(p);return t?COL(t):(p._c.length?css('--mag'):css('--ok'))}
+const digits=v=>String(v||'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g,'');
 function visible(p){const q=st.q.trim().toLowerCase();
- if(q&&!(`${p.name_ar} ${p.name_en} ${p.area}`.toLowerCase().includes(q)))return false;
+ if(q){const txt=`${p.name_ar||''} ${p.name_en||''} ${p.area||''} ${p.addr||''} ${p.phone||''}`.toLowerCase();
+  const qd=digits(q),isNum=qd.length>=3&&!/[a-z\u0621-\u064a]/i.test(q);
+  if(!(txt.includes(q)||(isNum&&digits(p.phone).includes(qd))))return false}
  return !st.on.size||st.on.has(catOf(p))}
 function chips(){const n={};for(const p of st.P){const c=catOf(p);n[c]=(n[c]||0)+1}
  document.querySelectorAll('#chips button').forEach(b=>{const c=b.dataset.c;b.setAttribute('aria-pressed',c==='all'?String(!st.on.size):String(st.on.has(c)));const s=b.querySelector('b');if(s)s.textContent=n[c]||0});
